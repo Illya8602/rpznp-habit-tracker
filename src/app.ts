@@ -2,6 +2,7 @@ import Fastify, { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { randomUUID } from 'node:crypto';
 import { requestContextStorage } from './shared/context.js';
 import { logger } from './shared/logger.js';
+import { getAppInfo } from './shared/app-info.js';
 import { DomainError } from './domain/errors.js';
 import { IHabitRepository } from './domain/habit.repository.js';
 import { HabitService } from './domain/habit.service.js';
@@ -34,6 +35,18 @@ export function buildApp(habitRepo: IHabitRepository): FastifyInstance {
       error: 'InternalServerError',
       message: 'An unexpected error occurred',
     });
+  });
+
+  fastify.get('/health', async (_req: FastifyRequest, reply: FastifyReply) => {
+    const dbReady = await habitRepo.ping();
+    if (!dbReady) {
+      return reply.status(503).send({ status: 'degraded', db: 'unreachable' });
+    }
+    return reply.status(200).send({ status: 'ok', db: 'ok' });
+  });
+
+  fastify.get('/version', async (_req: FastifyRequest, reply: FastifyReply) => {
+    return reply.status(200).send(getAppInfo());
   });
 
   const habitService = new HabitService(habitRepo);
