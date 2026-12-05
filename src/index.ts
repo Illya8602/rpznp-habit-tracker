@@ -6,6 +6,8 @@ import { PostgresHabitRepository } from './domain/postgres-habit.repository.js';
 import { IHabitRepository } from './domain/habit.repository.js';
 import { buildApp } from './app.js';
 
+export { getAppInfo } from './shared/app-info.js';
+
 export async function start() {
   let habitRepo: IHabitRepository = new InMemoryHabitRepository();
 
@@ -35,13 +37,4 @@ const isDirectRun =
 
 if (isDirectRun) {
   void start();
-}
-
-export function getAppInfo() {
-  return {
-    name: 'habit-tracker-api',
-    version: '0.1.0',
-    status: 'ok',
-    commit: process.env.GIT_SHA || process.env.GIT_COMMIT || 'development',
-  };
 }

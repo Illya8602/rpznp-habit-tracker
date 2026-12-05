@@ -63,6 +63,15 @@ export class PostgresHabitRepository implements IHabitRepository {
     `);
   }
 
+  async ping(): Promise<boolean> {
+    try {
+      await this.pool.query('SELECT 1');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async createHabit(data: Omit<Habit, 'id' | 'createdAt'>): Promise<Habit> {
     const id = randomUUID();
     const createdAt = new Date();

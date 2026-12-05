@@ -11,7 +11,10 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test:smoke": "vitest run tests/smoke.test.ts",
-    "prepare": "husky"
+    "prepare": "husky",
+    "migrate:schema": "node dist/src/db/migrate-schema.js",
+    "migrate:indexes": "node dist/src/db/migrate-indexes.js",
+    "db:seed": "node dist/src/db/seed.js"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.3",

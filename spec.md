@@ -1,12 +1,11 @@
-# Specification — Habit Tracker API (Task 2)
+# Specification — Habit Tracker API
 
 ## 1. Domain Entities & ER Model
 
-- User: id (UUIDv7), email (string), createdAt (datetime)
-- Habit: id (UUIDv7), userId (UUIDv7), title (string), frequency (daily/weekly), createdAt (datetime)
-- HabitLog: id (UUIDv7), habitId (UUIDv7), completedAt (datetime), notes (string)
+- Habit: id (UUID), userId (UUID), title (string), frequency (daily/weekly), createdAt (datetime)
+- HabitLog: id (UUID), habitId (UUID), completedAt (datetime), notes (string)
 
-User (1:N) -> Habit (1:N) -> HabitLog
+Habit (1:N) -> HabitLog
 
 ## 2. API Scenarios & Behavior
 
@@ -14,18 +13,14 @@ User (1:N) -> Habit (1:N) -> HabitLog
 2. GET /habits — Отримання списку звичок користувача (200 OK)
 3. POST /habits/:id/logs — Відмітка виконання звички з перевіркою повторів за день (201 Created / 409 Conflict)
 4. GET /habits/:id/analytics — Розрахунок поточного streak (послідовних днів) та загальної статистики (200 OK)
+5. GET /health — Перевірка готовності сервісу та бази даних (200 OK)
+6. GET /version — Повернення SHA задеплоєного коміту та версії сервісу (200 OK)
 
 ## 3. Database Schema & SQL Queries
 
-CREATE TABLE users (
-id UUID PRIMARY KEY,
-email VARCHAR(255) UNIQUE NOT NULL,
-created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-);
-
 CREATE TABLE habits (
 id UUID PRIMARY KEY,
-user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+user_id UUID NOT NULL,
 title VARCHAR(255) NOT NULL,
 frequency VARCHAR(50) NOT NULL,
 created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
@@ -47,7 +42,7 @@ GROUP BY h.id, h.title;
 
 ## 4. Acceptance Criteria
 
-- Усі 4 API сценарії працюють спершу через In-Memory сховище, потім через PostgreSQL.
+- Усі API сценарії працюють через In-Memory сховище та через PostgreSQL.
 - Кожен лог запиту містить processId без його передачі через параметри функцій (використовується AsyncLocalStorage).
 - Виникнення помилки обробляється єдиним глобальним setErrorHandler.
 
@@ -70,3 +65,26 @@ GROUP BY h.id, h.title;
 - Single command make test starts test DB, waits for readiness, and runs unit + integration + e2e tests.
 - Running make test twice consecutively passes without failures or state leakage.
 - Single command make mutation runs Stryker scoped strictly to src/domain/streak-calculator.ts.
+
+## Task 4 — CI/CD і розгортання
+
+### 1. Перевірки в CI та політика мерджу
+
+- Обов'язкові перевірки перед мерджем у `main`: форматування коду, лінтер, перевірка типів, валідація повідомлень комітів і назви PR, усі тести, збірка проєкту та базова перевірка безпеки (`npm audit`).
+- Якщо хоча б один крок падає — мердж у `main` блокується.
+
+### 2. Деплой на стейдж (CD)
+
+- Деплой на Render.com як Web Service через Docker-образ, база — керована Render PostgreSQL.
+- Після того як у GitHub Actions успішно проходять усі перевірки на гілці `main`, деплой на стейдж тригериться автоматично через Deploy Hook — без SSH-доступу на сервер і без підключення CI-раннера напряму до БД.
+
+### 3. Міграції без простою
+
+- Швидкі зміни схеми накатуються в entrypoint-скрипті при старті контейнера перед запуском сервера.
+- Створення індексів (`CONCURRENTLY`) та оновлення даних виносяться в окремий неблокуючий крок, щоб не тримати таблиці.
+- Початкове заповнення даних (`seed`) винесено в окремий скрипт.
+- Нова версія отримує трафік лише після успішної відповіді `GET /health`.
+
+### 4. Ендпоінт /version
+
+- `GET /version` повертає SHA задеплоєного коміту (`GIT_SHA`) та версію застосунку.
