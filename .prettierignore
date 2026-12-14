@@ -1,3 +1,4 @@
 dist/
 .stryker-tmp/
 reports/
+coverage/

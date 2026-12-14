@@ -14,7 +14,8 @@
     "prepare": "husky",
     "migrate:schema": "node dist/src/db/migrate-schema.js",
     "migrate:indexes": "node dist/src/db/migrate-indexes.js",
-    "db:seed": "node dist/src/db/seed.js"
+    "db:seed": "node dist/src/db/seed.js",
+    "test:coverage": "vitest run --coverage --fileParallelism=false"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.3",
@@ -24,6 +25,7 @@
     "@stryker-mutator/vitest-runner": "^10.1.1",
     "@types/node": "^22.0.0",
     "@types/pg": "^8.23.1",
+    "@vitest/coverage-v8": "^3.2.7",
     "eslint": "^9.0.0",
     "eslint-config-prettier": "^9.0.0",
     "husky": "^9.1.7",

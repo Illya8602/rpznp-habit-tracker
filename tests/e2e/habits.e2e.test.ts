@@ -72,11 +72,47 @@ describe('Habits HTTP API E2E', () => {
     expect(analytics.completedToday).toBe(true);
   });
 
+  it('rejects invalid request payload via Fastify JSON schema validation with 400', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/habits',
+      payload: { userId: 'not-a-uuid', title: '', frequency: 'yearly' },
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
   it('returns 404 when logging completion for non-existent habit', async () => {
     const res = await app.inject({
       method: 'POST',
       url: `/habits/${randomUUID()}/logs`,
     });
     expect(res.statusCode).toBe(404);
+  });
+
+  it('handles real TCP socket HTTP requests via app.listen() and fetch()', async () => {
+    const socketRepo = new PostgresHabitRepository(TEST_DB_URL);
+    const socketApp = buildApp(socketRepo);
+    await socketRepo.init();
+    const baseUrl = await socketApp.listen({ port: 0, host: '127.0.0.1' });
+
+    try {
+      const userId = randomUUID();
+      const createRes = await fetch(`${baseUrl}/habits`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ userId, title: 'Real Socket Workout', frequency: 'daily' }),
+      });
+      expect(createRes.status).toBe(201);
+      const created = (await createRes.json()) as { id: string };
+
+      const healthRes = await fetch(`${baseUrl}/health`);
+      expect(healthRes.status).toBe(200);
+
+      const analyticsRes = await fetch(`${baseUrl}/habits/${created.id}/analytics`);
+      expect(analyticsRes.status).toBe(200);
+    } finally {
+      await socketApp.close();
+      await socketRepo.close();
+    }
   });
 });

@@ -18,6 +18,9 @@ export async function runConcurrentIndexMigrations(connectionString?: string): P
     await pool.query(
       'CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_habit_logs_habit_completed ON habit_logs (habit_id, completed_at);',
     );
+    await pool.query(
+      "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS idx_habit_logs_unique_daily ON habit_logs (habit_id, ((completed_at AT TIME ZONE 'UTC')::date));",
+    );
     logger.info('Non-blocking concurrent index migrations applied successfully');
   } finally {
     await pool.end();

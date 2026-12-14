@@ -1,6 +1,9 @@
 export function getAppInfo() {
+  const envGitSha =
+    process.env.GIT_SHA && process.env.GIT_SHA !== 'development' ? process.env.GIT_SHA : null;
+
   const fullSha =
-    process.env.GIT_SHA || process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'development';
+    envGitSha || process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'development';
 
   return {
     name: 'habit-tracker-api',

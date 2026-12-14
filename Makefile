@@ -1,6 +1,7 @@
-.PHONY: all check typecheck lint format-check smoke build run test-db-up test-db-down test mutation
+.PHONY: all check typecheck lint format-check smoke build run test-db-up test-db-down test coverage mutation
 
-TEST_DB_URL ?= postgres://postgres:postgres_password@localhost:5436/habit_tracker_test
+TEST_DB_PORT ?= 5436
+TEST_DB_URL ?= postgres://postgres:postgres_password@localhost:$(TEST_DB_PORT)/habit_tracker_test
 
 all: check build
 
@@ -23,13 +24,16 @@ check: format-check lint typecheck build smoke
 	@echo "All engineering checks passed successfully."
 
 test-db-up:
-	docker compose -f docker-compose.test.yml up -d --wait
+	TEST_DB_PORT=$(TEST_DB_PORT) docker compose -f docker-compose.test.yml up -d --wait
 
 test-db-down:
-	docker compose -f docker-compose.test.yml down -v
+	TEST_DB_PORT=$(TEST_DB_PORT) docker compose -f docker-compose.test.yml down -v
 
 test: test-db-up
-	TEST_DATABASE_URL=$(TEST_DB_URL) npx vitest run --fileParallelism=false
+	TEST_DB_PORT=$(TEST_DB_PORT) TEST_DATABASE_URL=$(TEST_DB_URL) npx vitest run --fileParallelism=false
+
+coverage: test-db-up
+	TEST_DB_PORT=$(TEST_DB_PORT) TEST_DATABASE_URL=$(TEST_DB_URL) npm run test:coverage
 
 mutation:
 	npx stryker run

@@ -1,19 +1,23 @@
 import { Habit, HabitLog, IHabitRepository } from './habit.repository.js';
 import { ConflictError, NotFoundError } from './errors.js';
 import { calculateHabitStreak } from './streak-calculator.js';
+import { logger } from '../shared/logger.js';
 
 export class HabitService {
   constructor(private readonly habitRepo: IHabitRepository) {}
 
   async createHabit(userId: string, title: string, frequency: string): Promise<Habit> {
+    logger.info({ userId, frequency }, 'Creating habit');
     return this.habitRepo.createHabit({ userId, title, frequency });
   }
 
   async getHabitsByUser(userId: string): Promise<Habit[]> {
+    logger.info({ userId }, 'Fetching user habits');
     return this.habitRepo.getHabitsByUser(userId);
   }
 
   async logCompletion(habitId: string, notes?: string): Promise<HabitLog> {
+    logger.info({ habitId }, 'Logging habit completion');
     const habit = await this.habitRepo.findHabitById(habitId);
     if (!habit) throw new NotFoundError('Habit');
 
@@ -24,6 +28,7 @@ export class HabitService {
   }
 
   async getAnalytics(habitId: string, now: Date = new Date()) {
+    logger.info({ habitId }, 'Calculating habit analytics');
     const habit = await this.habitRepo.findHabitById(habitId);
     if (!habit) throw new NotFoundError('Habit');
 
