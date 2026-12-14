@@ -1,6 +1,7 @@
 import pg from 'pg';
 import { Kysely, PostgresDialect } from 'kysely';
 import { Habit, HabitLog, IHabitRepository } from './habit.repository.js';
+import { HabitCompletionSnapshot } from '../../packages/habit-analytics/src/index.js';
 import { ConflictError } from './errors.js';
 import { logger } from '../shared/logger.js';
 import { randomUUID } from 'node:crypto';
@@ -191,6 +192,32 @@ export class PostgresHabitRepository implements IHabitRepository {
       completedAt: new Date(r.completed_at),
       notes: r.notes || undefined,
     }));
+  }
+
+  async getHabitCompletionSnapshot(habitId: string): Promise<HabitCompletionSnapshot> {
+    const res = await this.pool.query<{
+      total_completions: number;
+      last_completed_at: Date | null;
+      day_indices: number[] | null;
+    }>(
+      `SELECT
+         COUNT(*)::int AS total_completions,
+         MAX(completed_at) AS last_completed_at,
+         ARRAY_AGG(
+           DISTINCT FLOOR(EXTRACT(EPOCH FROM DATE_TRUNC('day', completed_at AT TIME ZONE 'UTC')) / 86400)::int
+           ORDER BY FLOOR(EXTRACT(EPOCH FROM DATE_TRUNC('day', completed_at AT TIME ZONE 'UTC')) / 86400)::int DESC
+         ) AS day_indices
+       FROM habit_logs
+       WHERE habit_id = $1`,
+      [habitId],
+    );
+
+    const row = res.rows[0];
+    return {
+      totalCompletions: row?.total_completions ?? 0,
+      lastCompletedAt: row?.last_completed_at ? new Date(row.last_completed_at) : null,
+      uniqueDayIndicesDesc: row?.day_indices ?? [],
+    };
   }
 
   async close(): Promise<void> {

@@ -1,4 +1,4 @@
-.PHONY: all check typecheck lint format-check smoke build run test-db-up test-db-down test coverage mutation
+.PHONY: all check typecheck lint format-check smoke build run test-db-up test-db-down test coverage mutation load profile
 
 TEST_DB_PORT ?= 5436
 TEST_DB_URL ?= postgres://postgres:postgres_password@localhost:$(TEST_DB_PORT)/habit_tracker_test
@@ -37,6 +37,12 @@ coverage: test-db-up
 
 mutation:
 	npx stryker run
+
+load: build test-db-up
+	TEST_DATABASE_URL=$(TEST_DB_URL) node dist/scripts/load-test.js
+
+profile: build test-db-up
+	TEST_DATABASE_URL=$(TEST_DB_URL) node dist/scripts/profile.js
 
 run: build
 	GIT_SHA=$$(git rev-parse --short HEAD 2>/dev/null || echo "dev-local") node dist/src/index.js
