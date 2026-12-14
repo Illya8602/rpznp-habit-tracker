@@ -38,3 +38,26 @@
 ## 4. Як перевіряв, що все працює
 
 Тестував у кілька кроків. Спочатку переконався, що захист працює: коли в PR #5 впав білд через `husky`, GitHub заблокував кнопку мерджу. Після фіксу все позеленіло, PR змерджився в `main`, і сервіс сам розгорнувся на Render за посиланням `https://rpznp-habit-tracker.onrender.com`. Далі я перевірив сервер запитами через `curl`: `/health` віддав 200 і `{"status":"ok","db":"ok"}`, `/version` теж повернув 200 з версією 0.1.0, а через `POST` і `GET /habits` я створив тестовий запис і переконався, що він коректно зберігається в базу на Render та повертається назад.
+
+# Defense — Task 5: Performance & DI Library Extraction (`rpznp-habit-tracker`)
+
+## 1. Що саме робив у завданні
+
+У п'ятій лабі я провів навантажувальне тестування та CPU-профілювання нашого API на 25 000 записів у `habit_logs`, знайшов головне вузьке місце в обчисленні аналітики звичок, виніс модуль аналітики в окрему незалежну бібліотеку `packages/habit-analytics` із Dependency Injection та оптимізував роботу з датами й SQL-агрегацією.
+
+## 2. Які три проблеми виявили заміри та що було виправлено
+
+1. **Масовий парсинг дат у Node.js (`parseDate` + тиск на Garbage Collector):** попри те, що PostgreSQL віддавав 1 500 записів по індексу `idx_habit_logs_unique_daily` за `0.197 ms`, драйвер `pg` та репозиторій на кожен запит `GET /habits/:id/analytics` парсили 1 500 таймстемпів у `Date` (`parseDate` — 293 хіти у V8) і створювали проміжні масиви (`GC` — 126 хітів, `Event Loop Delay p99 = 41.78ms`). Перенесення агрегації унікальних днів (`COUNT`, `MAX`, `ARRAY_AGG(DISTINCT ... DESC)`) у `getHabitCompletionSnapshot` повністю прибрало `parseDate` з топу хотспотів і зменшило споживання пам'яті в профілі з `341.3MB` до `137.5MB`.
+2. **Зайвий `SELECT` при відмітці виконання (`HabitService.logCompletion`):** перед вставкою запису сервіс робив додатковий запит `findLogToday`, хоча в БД уже є унікальний індекс `idx_habit_logs_unique_daily`, який повертає код `23505` і мапиться в `409 ConflictError`. Видалення зайвого запиту прискорило змішаний трафік до `2213.4 RPS` (`p95 = 16ms`).
+3. **Тісна зв'язаність аналітики з інфраструктурою:** розрахунок стріків та аналітики був прив'язаний до доменного сервісу застосунку. Ми виділили чистий пакет `packages/habit-analytics` із фабрикою `createHabitAnalyticsService` та інтерфейсами `HabitAnalyticsDataSource`, `AnalyticsLogger` і `now`, що дозволило тестувати сервіс аналітики ізольовано без БД і Fastify.
+
+## 3. Ключове рішення
+
+Винесення бібліотеки `packages/habit-analytics` на чистому TypeScript з інверсією залежностей через фабрику `createHabitAnalyticsService` та перенесенням агрегації унікальних днів на рівень PostgreSQL зафіксовано в `adr/0007-habit-analytics-di-and-performance.md`.
+
+## 4. Перевірка («ДО» vs «ПІСЛЯ»)
+
+- **Read-Heavy (`make load`):** пропускна здатність зросла з `577.6–594.0 RPS` до `1878.0–2070.0 RPS` (**×3.5**), затримка `p95` знизилася з `57–62ms` до `17–20ms`.
+- **Mixed Traffic (`make load`):** зростання з `627.2 RPS` (`p95 = 56ms`) до `2213.4 RPS` (`p95 = 16ms`) при `0` помилок.
+- **V8 CPU Profile (`make profile`):** `CPU time` скоротився з `2155.9ms` до `604.1ms` (−72%), `Event Loop Delay p99` — з `41.78ms` до `19.96ms`.
+- **Якість та інженерія:** `make check`, `make test` та `make mutation` (Stryker по `packages/habit-analytics/src/streak-calculator.ts`) проходять успішно.

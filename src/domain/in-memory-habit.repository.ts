@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { Habit, HabitLog, IHabitRepository } from './habit.repository.js';
+import {
+  HabitCompletionSnapshot,
+  toUtcDayIndex,
+} from '../../packages/habit-analytics/src/index.js';
+import { ConflictError } from './errors.js';
 
 export class InMemoryHabitRepository implements IHabitRepository {
   private habits: Map<string, Habit> = new Map();
@@ -30,6 +35,14 @@ export class InMemoryHabitRepository implements IHabitRepository {
   }
 
   async addLog(data: Omit<HabitLog, 'id'>): Promise<HabitLog> {
+    const targetDay = data.completedAt.toISOString().split('T')[0];
+    const duplicate = this.logs.some(
+      (l) => l.habitId === data.habitId && l.completedAt.toISOString().split('T')[0] === targetDay,
+    );
+    if (duplicate) {
+      throw new ConflictError('Habit already logged today');
+    }
+
     const log: HabitLog = {
       id: randomUUID(),
       ...data,
@@ -49,6 +62,25 @@ export class InMemoryHabitRepository implements IHabitRepository {
 
   async getLogsForHabit(habitId: string): Promise<HabitLog[]> {
     return this.logs.filter((l) => l.habitId === habitId);
+  }
+
+  async getHabitCompletionSnapshot(habitId: string): Promise<HabitCompletionSnapshot> {
+    const habitLogs = this.logs.filter((l) => l.habitId === habitId);
+    const daySet = new Set<number>();
+    let lastCompletedAt: Date | null = null;
+
+    for (const log of habitLogs) {
+      daySet.add(toUtcDayIndex(log.completedAt));
+      if (!lastCompletedAt || log.completedAt > lastCompletedAt) {
+        lastCompletedAt = log.completedAt;
+      }
+    }
+
+    return {
+      totalCompletions: habitLogs.length,
+      lastCompletedAt,
+      uniqueDayIndicesDesc: Array.from(daySet).sort((a, b) => b - a),
+    };
   }
 
   async close(): Promise<void> {}

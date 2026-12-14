@@ -1,3 +1,8 @@
+import {
+  HabitAnalyticsDataSource,
+  HabitCompletionSnapshot,
+} from '../../packages/habit-analytics/src/index.js';
+
 export interface Habit {
   id: string;
   userId: string;
@@ -13,7 +18,7 @@ export interface HabitLog {
   notes?: string;
 }
 
-export interface IHabitRepository {
+export interface IHabitRepository extends HabitAnalyticsDataSource {
   init(): Promise<void>;
   ping(): Promise<boolean>;
   createHabit(data: Omit<Habit, 'id' | 'createdAt'>): Promise<Habit>;
@@ -22,5 +27,6 @@ export interface IHabitRepository {
   addLog(data: Omit<HabitLog, 'id'>): Promise<HabitLog>;
   findLogToday(habitId: string): Promise<HabitLog | null>;
   getLogsForHabit(habitId: string): Promise<HabitLog[]>;
+  getHabitCompletionSnapshot(habitId: string): Promise<HabitCompletionSnapshot>;
   close(): Promise<void>;
 }

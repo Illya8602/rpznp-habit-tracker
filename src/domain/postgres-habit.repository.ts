@@ -1,6 +1,8 @@
 import pg from 'pg';
 import { Kysely, PostgresDialect } from 'kysely';
 import { Habit, HabitLog, IHabitRepository } from './habit.repository.js';
+import { HabitCompletionSnapshot } from '../../packages/habit-analytics/src/index.js';
+import { ConflictError } from './errors.js';
 import { logger } from '../shared/logger.js';
 import { randomUUID } from 'node:crypto';
 
@@ -60,6 +62,9 @@ export class PostgresHabitRepository implements IHabitRepository {
         completed_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
         notes TEXT
       );
+
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_habit_logs_unique_daily
+      ON habit_logs (habit_id, ((completed_at AT TIME ZONE 'UTC')::date));
     `);
   }
 
@@ -87,6 +92,7 @@ export class PostgresHabitRepository implements IHabitRepository {
       })
       .execute();
 
+    logger.info({ habitId: id, userId: data.userId }, 'Habit persisted in PostgreSQL');
     return { id, createdAt, ...data };
   }
 
@@ -127,16 +133,29 @@ export class PostgresHabitRepository implements IHabitRepository {
   async addLog(data: Omit<HabitLog, 'id'>): Promise<HabitLog> {
     const id = randomUUID();
 
-    await this.db
-      .insertInto('habit_logs')
-      .values({
-        id,
-        habit_id: data.habitId,
-        completed_at: data.completedAt,
-        notes: data.notes || null,
-      })
-      .execute();
+    try {
+      await this.db
+        .insertInto('habit_logs')
+        .values({
+          id,
+          habit_id: data.habitId,
+          completed_at: data.completedAt,
+          notes: data.notes || null,
+        })
+        .execute();
+    } catch (error: unknown) {
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        error.code === '23505'
+      ) {
+        throw new ConflictError('Habit already logged today');
+      }
+      throw error;
+    }
 
+    logger.info({ logId: id, habitId: data.habitId }, 'Habit completion persisted in PostgreSQL');
     return { id, ...data };
   }
 
@@ -145,7 +164,7 @@ export class PostgresHabitRepository implements IHabitRepository {
 
     const res = await this.pool.query(
       `SELECT * FROM habit_logs 
-       WHERE habit_id = $1 AND DATE(completed_at) = $2 LIMIT 1`,
+       WHERE habit_id = $1 AND (completed_at AT TIME ZONE 'UTC')::date = $2::date LIMIT 1`,
       [habitId, today],
     );
 
@@ -173,6 +192,32 @@ export class PostgresHabitRepository implements IHabitRepository {
       completedAt: new Date(r.completed_at),
       notes: r.notes || undefined,
     }));
+  }
+
+  async getHabitCompletionSnapshot(habitId: string): Promise<HabitCompletionSnapshot> {
+    const res = await this.pool.query<{
+      total_completions: number;
+      last_completed_at: Date | null;
+      day_indices: number[] | null;
+    }>(
+      `SELECT
+         COUNT(*)::int AS total_completions,
+         MAX(completed_at) AS last_completed_at,
+         ARRAY_AGG(
+           DISTINCT FLOOR(EXTRACT(EPOCH FROM DATE_TRUNC('day', completed_at AT TIME ZONE 'UTC')) / 86400)::int
+           ORDER BY FLOOR(EXTRACT(EPOCH FROM DATE_TRUNC('day', completed_at AT TIME ZONE 'UTC')) / 86400)::int DESC
+         ) AS day_indices
+       FROM habit_logs
+       WHERE habit_id = $1`,
+      [habitId],
+    );
+
+    const row = res.rows[0];
+    return {
+      totalCompletions: row?.total_completions ?? 0,
+      lastCompletedAt: row?.last_completed_at ? new Date(row.last_completed_at) : null,
+      uniqueDayIndicesDesc: row?.day_indices ?? [],
+    };
   }
 
   async close(): Promise<void> {
